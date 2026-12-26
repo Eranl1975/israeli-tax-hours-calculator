@@ -87,6 +87,37 @@ describe('each amount goes to its own field', () => {
   });
 });
 
+describe('an amount that may be wrong is never filled in', () => {
+  it.each([
+    'למס ברוטו 20,500', 'הכנסה למס ברוטו 20,500', '20,500 הכנסה למסברוטו',
+  ])('a tax line in visual order is not pay: %s', text => {
+    expect(extractFromText(text)).toEqual({ taxableGross: 20_500 });
+  });
+
+  it('a low monthly amount does not make the cumulative one the answer', () => {
+    expect(extractFromText('ברוטו למס 900 108,000')).toEqual({ candidates: { taxableGross: [900, 108_000] } });
+    expect(extractFromText('תיאור חודשי מצטבר\nברוטו למס 900 108,000')).toEqual({ candidates: { taxableGross: [900] } });
+    expect(extractFromText('נ"ז 2.25 27.00').creditPoints).toBe(2.25);
+  });
+
+  it.each(['-18,000', '18,000-', '\u221218,000', '(18,000)', '₪-18,000'])('a negative amount: %s', amount => {
+    expect(extractFromText(`ברוטו למס ${amount}`)).toEqual({});
+    expect(extractFromText(`סה"כ תשלומים ${amount}\nברוטו 17,000`)).toEqual({});
+    expect(extractFromText(`ברוטו למס ${amount} 108,000`)).toEqual({ candidates: { taxableGross: [108_000] } });
+  });
+
+  it.each(['ברוטו למס-18,000', 'ברוטו למס - 18,000', 'ברוטו למס: 18,000'])('a separator is not a sign: %s', text => {
+    expect(extractFromText(text)).toEqual({ taxableGross: 18_000 });
+  });
+
+  it('a label without an amount does not take the one of its neighbour', () => {
+    expect(extractFromText('ברוטו למס 20,500 ברוטו לב"ל')).toEqual({ taxableGross: 20_500 });
+    expect(extractFromText('נטו לתשלום 13,000 ברוטו למס')).toEqual({});
+    expect(extractFromText('הכנסה למס ברוטו 20,000 לאומי לביטוח ברוטו')).toEqual({ nlGross: 20_000 });
+    expect(extractFromText('18,000 ברוטו למס 20,000 ברוטו לב"ל')).toEqual({ candidates: { taxableGross: [18_000, 20_000] } });
+  });
+});
+
 describe('credit points', () => {
   it.each([
     'נ״ז 2.25', 'נ"ז 2.25', "נ''ז: 2.25", 'נ׳ז 2.25', 'נז 2.25', 'נ״ז:2.25', 'נקודות זיכוי 2.25', 'נקודות זיכוי: 2.25 שווי 544.50',

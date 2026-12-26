@@ -38,7 +38,8 @@ const RULES: Record<Field, { groups: LabelPattern[][]; min: number; max: number 
         logical(`ברוטו\\s*לתשלום|(?:סך[ -]*ה?כל|סה["']{0,2}כ)\\s*ה?תשלומים`),
         visual(`לתשלום\\s*ברוטו|ה?תשלומים\\s*(?:סך[ -]*ה?כל|ה?כל[ -]*סך|סה["']{0,2}כ)`),
       ],
-      [logical(`(?:סה["']{0,2}כ\\s*)?(?:שכר\\s*)?ברוטו(?!\\s*ל)`)],
+      // Not the gross of a tax or insurance line, in either word order
+      [logical(`(?:סה["']{0,2}כ\\s*)?(?:שכר\\s*)?(?<!(?:[בל]מס|לביטוח|לב["'.]{0,2}ל)\\s*)ברוטו(?!\\s*ל)`)],
     ],
     min: 1000,
     max: 200_000,
@@ -66,18 +67,33 @@ const RULES: Record<Field, { groups: LabelPattern[][]; min: number; max: number 
   },
 };
 
+const ANY_LABEL = new RegExp(
+  Object.values(RULES).flatMap(r => r.groups.flat()).map(p => p.regex.source).join('|'));
+
 const CUMULATIVE = /^(?:ה?מצטבר(?:ת|ים|ות)?|שנתי(?:ת)?|מתחילת|YTD)$/i;
 const MONTHLY = /^(?:ה?חודשי(?:ת)?|ה?חודש|ה?שוטף|ה?נוכחי(?:ת)?)$/;
 const CURRENCY = /^ש["']{0,2}ח$/;
-const TOKENS = /[א-תA-Za-z]+(?:["']{1,2}[א-תA-Za-z]+)?|\d[\d,]*(?:\.\d+)?/g;
+const TOKENS = /[א-תA-Za-z]+(?:["']{1,2}[א-תA-Za-z]+)?|\u2212?\d[\d,]*(?:\.\d+)?/g;
 
 export function normalize(s: string): string {
   return s
     .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .replace(/["״“”]/g, '"')
     .replace(/['׳‘’]/g, "'")
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
     .replace(/\r\n|\r/g, '\n')
     .replace(/[ \t\u00a0]+/g, ' ');
+}
+
+/**
+ * Mark negative amounts with U+2212: "-500", "500-" and "(1,500)". A hyphen that touches
+ * a word ("למס-18,000") or stands alone ("למס - 18,000") only separates.
+ */
+function markNegatives(line: string): string {
+  return line
+    .replace(/(^|[\s₪])-(?=\d)/g, '$1\u2212')
+    .replace(/(?<![\d.,/-])(\d[\d,]*(?:\.\d+)?)-(?=\s|$)/g, '\u2212$1')
+    .replace(/\((\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{3,}(?:\.\d+)?)\)/g, '\u2212$1');
 }
 
 /** Percentages and dates are not amounts. */
@@ -90,38 +106,41 @@ type Kind = 'monthly' | 'cumulative' | 'plain' | 'unsure';
 interface Amount { value: number; kind: Kind }
 
 const tokensOf = (s: string) => s.match(TOKENS) ?? [];
-const isNumber = (t: string) => /^\d/.test(t);
+const isNumber = (t: string) => /^\u2212?\d/.test(t);
 
-const toAmount = (token: string, kind: Kind): Amount => ({ value: parseFloat(token.replace(/,/g, '')), kind });
+const toAmount = (token: string, kind: Kind): Amount => ({ value: parseFloat(token.replace(/,/g, '').replace('\u2212', '-')), kind });
 
-/** Amounts that belong to a label: up to the next word that names something else. */
-function amountsAlong(tokens: string[], startKind: Kind): Amount[] {
+/** Amounts that belong to a label: up to the next word that names something else.
+ *  With `toTheEnd`, none when such a word follows, because it may own them. */
+function amountsAlong(tokens: string[], startKind: Kind, toTheEnd = false): Amount[] {
   const found: Amount[] = [];
   let kind = startKind;
   for (const token of tokens) {
     if (isNumber(token)) found.push(toAmount(token, kind));
     else if (CUMULATIVE.test(token)) kind = 'cumulative';
     else if (MONTHLY.test(token)) kind = 'monthly';
-    else if (!CURRENCY.test(token)) break;
+    else if (!CURRENCY.test(token)) return toTheEnd ? [] : found;
   }
   return found;
 }
 
-/** Amounts directly before a label, with no word of any kind in between. */
-function amountsTouching(tokens: string[]): Amount[] {
-  const reversed = [...tokens].reverse();
-  const end = reversed.findIndex(t => !isNumber(t) && !CURRENCY.test(t));
-  return (end === -1 ? reversed : reversed.slice(0, end)).filter(isNumber).reverse().map(t => toAmount(t, 'plain'));
+/** Amounts that open the line, directly before a label. After any word they may be that word's. */
+function amountsOpening(tokens: string[]): Amount[] {
+  if (!tokens.every(t => isNumber(t) || CURRENCY.test(t))) return [];
+  return tokens.filter(isNumber).map(t => toAmount(t, 'plain'));
 }
 
 /** All amounts of one label, in the order they stand on the line. */
-function amountsFor(before: string[], after: string[], isVisual: boolean): Amount[] {
+function amountsFor(before: string[], after: string[], isVisual: boolean, labelFollows: boolean, min: number): Amount[] {
   if (isVisual) {
     const amounts = amountsAlong([...before].reverse(), 'plain').reverse();
     if (amounts.length > 0) return amounts;
   }
-  const amounts = amountsAlong(after, CUMULATIVE.test(before.at(-1) ?? '') ? 'cumulative' : 'plain');
-  return amounts.length > 0 ? amounts : amountsTouching(before);
+  const amounts = amountsAlong(after, CUMULATIVE.test(before.at(-1) ?? '') ? 'cumulative' : 'plain', isVisual);
+  const opening = amountsOpening(before);
+  if (amounts.length === 0) return opening;
+  // "18,000 label 20,000 label": the second amount may belong to the second label
+  return labelFollows && opening.some(a => a.value >= min) ? [...opening, ...amounts] : amounts;
 }
 
 /** Column order from a heading such as "תיאור חודשי מצטבר", or null when the line is not one. */
@@ -132,19 +151,19 @@ function columnsOf(line: string): Kind[] | null {
   return kinds.length ? kinds : null;
 }
 
-/** The monthly amount, when exactly one is certain; otherwise the possible ones. */
-function readField(lines: string[], patterns: LabelPattern[], min: number, max: number): { value?: number; options: number[] } {
+/** The monthly amount, when exactly one is certain; otherwise the possible ones. Null when there is no amount. */
+function readField(lines: string[], patterns: LabelPattern[], min: number, max: number): { value?: number; options: number[] } | null {
   const seen: Record<Exclude<Kind, 'cumulative'>, Set<number>> = { monthly: new Set(), plain: new Set(), unsure: new Set() };
   let columns: Kind[] | null = null;
 
   for (const raw of lines) {
-    const line = dropNonAmounts(raw);
+    const line = markNegatives(dropNonAmounts(raw));
     columns = columnsOf(line) ?? columns;
     for (const { regex, visual: isVisual } of patterns) {
       for (const match of line.matchAll(regex)) {
         const before = tokensOf(line.slice(0, match.index));
-        const after = tokensOf(line.slice(match.index + match[0].length));
-        let amounts = amountsFor(before, after, isVisual);
+        const rest = line.slice(match.index + match[0].length);
+        let amounts = amountsFor(before, tokensOf(rest), isVisual, ANY_LABEL.test(rest), min);
 
         // Unmarked amounts take their meaning from the heading above, when the columns line up
         if (columns && amounts.every(a => a.kind === 'plain')) {
@@ -155,14 +174,17 @@ function readField(lines: string[], patterns: LabelPattern[], min: number, max: 
           else if (heading.includes('cumulative') && min > 0) amounts = amounts.map(a => ({ ...a, kind: 'unsure' }));
         }
         for (const { value, kind } of amounts) {
-          if (value >= min && value <= max && kind !== 'cumulative') seen[kind].add(value);
+          // Too large is never the monthly amount. Too small or negative may be, and then
+          // the amount beside it is the cumulative one, so it still counts as a possibility.
+          if (value <= max && kind !== 'cumulative') seen[kind].add(value);
         }
       }
     }
   }
   const certain = [...(seen.monthly.size ? seen.monthly : seen.plain)];
-  if (certain.length === 1) return { value: certain[0], options: [] };
-  return { options: certain.length ? certain : [...seen.unsure] };
+  if (certain.length === 1 && certain[0] >= min) return { value: certain[0], options: [] };
+  const possible = certain.length ? certain : [...seen.unsure];
+  return possible.length ? { options: possible.filter(v => v >= 0) } : null;
 }
 
 export function extractFromText(text: string): ExtractedData {
@@ -171,10 +193,10 @@ export function extractFromText(text: string): ExtractedData {
   for (const field of FIELDS) {
     const { groups, min, max } = RULES[field];
     for (const patterns of groups) {
-      const { value, options } = readField(lines, patterns, min, max);
-      if (value !== undefined) data[field] = value;
-      else if (options.length > 0) data.candidates = { ...data.candidates, [field]: options };
-      else continue;
+      const read = readField(lines, patterns, min, max);
+      if (!read) continue;
+      if (read.value !== undefined) data[field] = read.value;
+      else if (read.options.length > 0) data.candidates = { ...data.candidates, [field]: read.options };
       break;
     }
   }
