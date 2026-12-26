@@ -269,8 +269,9 @@ export function classifyComponent(description: string): Omit<ClassificationRule,
   const desc = description.toLowerCase();
   for (const rule of RULES) {
     if (rule.keywords.some(kw => desc.includes(kw.toLowerCase()))) {
-      const { keywords: _kw, ...result } = rule;
-      return result;
+      const result: Partial<ClassificationRule> = { ...rule };
+      delete result.keywords;
+      return result as Omit<ClassificationRule, 'keywords'>;
     }
   }
   // Default: unknown payment, uncertain taxability

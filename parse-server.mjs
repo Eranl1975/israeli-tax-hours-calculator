@@ -24,6 +24,8 @@ import { tmpdir } from 'os';
 import { unlink, rename } from 'fs/promises';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
+import { fileURLToPath } from 'url';
+import { isLocalHost, isLocalOrigin } from './server-origin.mjs';
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 const HOST = '127.0.0.1'; // localhost ONLY — never expose to the network
@@ -53,17 +55,12 @@ const IMAGE_MIME_TYPES = new Set([
 ]);
 
 // ─── Express setup ───────────────────────────────────────────────────────────
-const app = express();
+export const app = express();
 
 // Restrict all requests to localhost origins only
 app.use((req, res, next) => {
   const origin = req.headers.origin ?? '';
-  const isLocalhost =
-    !origin ||
-    origin.startsWith('http://localhost') ||
-    origin.startsWith('http://127.0.0.1');
-
-  if (!isLocalhost) {
+  if (!isLocalHost(req.headers.host) || (origin && !isLocalOrigin(origin))) {
     res.status(403).json({ error: 'Forbidden: localhost only' });
     return;
   }
@@ -170,7 +167,9 @@ app.use((err, _req, res, _next) => {
 });
 
 // ─── Start ───────────────────────────────────────────────────────────────────
-app.listen(PORT, HOST, () => {
-  console.log(`✓ Parse server  http://${HOST}:${PORT}`);
-  console.log('  PDF → LiteParse | Images → Tesseract.js | 100% local');
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  app.listen(PORT, HOST, () => {
+    console.log(`✓ Parse server  http://${HOST}:${PORT}`);
+    console.log('  PDF → LiteParse | Images → Tesseract.js | 100% local');
+  });
+}

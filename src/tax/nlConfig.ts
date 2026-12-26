@@ -1,23 +1,41 @@
 // ============================================================
-// EDITABLE BITUACH LEUMI + HEALTH INSURANCE CONFIGURATION
+// BITUACH LEUMI + HEALTH INSURANCE CONFIGURATION
 // ============================================================
-// Approximate 2025 employee rates. Update annually.
-// Employee rates only (employer rates not shown here).
+// Employee share only, resident aged 18 to retirement. Checked 2026-12-26 against
+// the National Insurance Institute:
+//   rates:  https://www.btl.gov.il/Insurance/Rates/Pages/לעובדים%20שכירים.aspx
+//   2025 thresholds: circular 1515 (in force from February 2025)
+//   2026 thresholds: circular "שינוי בתשלום דמי ביטוח ... לשנת 2026"
+// January 2025 used slightly different values; it is not modelled.
 // ============================================================
 
 import type { NLConfig } from '../models/types';
 
+const RATES = {
+  // Up to the lower threshold
+  blRateLow: 0.0104,
+  healthRateLow: 0.0323,
+  // Above it, up to the ceiling
+  blRateHigh: 0.07,
+  healthRateHigh: 0.0517,
+};
+
 export const NL_CONFIG_2025: NLConfig = {
   year: 2025,
-  notes: 'ערכי ברירת מחדל לשנת 2025 — יש לאמת מול הביטוח הלאומי.',
-  // 60% of average wage (~₪12,537) = ~₪7,522
+  notes: 'לפי הביטוח הלאומי, בתוקף מפברואר 2025.',
   lowerThreshold: 7522,
-  // 5× average wage ceiling for NL contributions
-  ceiling: 49030,
-  // Below lower threshold: reduced rates
-  blRateLow: 0.004,      // 0.4%
-  healthRateLow: 0.031,  // 3.1%
-  // Above lower threshold (up to ceiling): full rates
-  blRateHigh: 0.07,      // 7%
-  healthRateHigh: 0.05,  // 5%
+  ceiling: 50695,
+  ...RATES,
 };
+
+export const NL_CONFIG_2026: NLConfig = {
+  year: 2026,
+  notes: 'לפי הביטוח הלאומי, בתוקף מינואר 2026.',
+  lowerThreshold: 7703,
+  ceiling: 51910,
+  ...RATES,
+};
+
+export function getNLConfigByYear(year: number): NLConfig {
+  return year >= 2026 ? NL_CONFIG_2026 : NL_CONFIG_2025;
+}

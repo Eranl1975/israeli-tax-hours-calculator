@@ -8,7 +8,7 @@ import {
   calculateProgressiveTax,
   calculateAnnualTaxCredit,
   calculateSurtax,
-  calculatePensionDeduction,
+  calculateAnnualPensionCredit,
 } from './taxEngine';
 
 export interface TaxableIncomeBreakdown {
@@ -41,17 +41,13 @@ export function computeTaxableIncome(inputs: UserInputs, config: TaxConfig): Tax
     inputs.bonusIncome +
     inputs.secondEmployerIncome;
 
-  // Annual taxable before pension deduction
-  const annualGross = monthlyTaxableIncome * 12;
+  const annualTaxableIncome = Math.max(0, monthlyTaxableIncome * 12);
 
-  // Pension deduction (reduces taxable income)
-  const pensionDeduction = calculatePensionDeduction(
+  const annualPensionCredit = calculateAnnualPensionCredit(
     inputs.baseMonthlyGross,
     inputs.pensionContributionPct,
     config,
   );
-
-  const annualTaxableIncome = Math.max(0, annualGross - pensionDeduction);
 
   // Progressive tax
   const annualTaxBeforeCredits = calculateProgressiveTax(annualTaxableIncome, config);
@@ -64,11 +60,12 @@ export function computeTaxableIncome(inputs: UserInputs, config: TaxConfig): Tax
 
   const annualTaxAfterCredits = Math.max(
     0,
-    annualTaxBeforeCredits - annualTaxCredit + annualSurtax,
+    annualTaxBeforeCredits - annualTaxCredit - annualPensionCredit + annualSurtax,
   );
 
   const monthlyTaxAfterCredits = annualTaxAfterCredits / 12;
-  const netMonthlyIncome = monthlyTaxableIncome - monthlyTaxAfterCredits;
+  const monthlyPension = (inputs.baseMonthlyGross * inputs.pensionContributionPct) / 100;
+  const netMonthlyIncome = monthlyTaxableIncome - monthlyTaxAfterCredits - monthlyPension;
   const effectiveTaxRate =
     annualTaxableIncome > 0 ? annualTaxAfterCredits / annualTaxableIncome : 0;
 

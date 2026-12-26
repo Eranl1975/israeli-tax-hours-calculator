@@ -38,17 +38,18 @@ export function calculateSurtax(annualIncome: number, config: TaxConfig): number
 }
 
 /**
- * Pension deduction from taxable income.
- * Only the employee contribution portion is relevant here.
+ * Annual tax credit for the employee's pension contribution (section 45A).
+ * The contribution itself does not reduce taxable income.
  * pensionContributionPct: 0–100
  */
-export function calculatePensionDeduction(
+export function calculateAnnualPensionCredit(
   monthlyGross: number,
   pensionContributionPct: number,
   config: TaxConfig,
 ): number {
-  const annualPensionContrib = (monthlyGross * pensionContributionPct) / 100 * 12;
-  return annualPensionContrib * config.pensionExemptionRate;
+  const contribution = (monthlyGross * pensionContributionPct) / 100;
+  const cap = Math.min(monthlyGross, config.pensionQualifyingIncome) * config.pensionCreditMaxPct;
+  return Math.min(contribution, cap) * config.pensionCreditRate * 12;
 }
 
 /**

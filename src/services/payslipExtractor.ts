@@ -1,18 +1,12 @@
 // ============================================================
 // Payslip Extractor — powered by LiteParse (local server)
-//
-// Extracts ONLY two values from a payslip image/PDF:
-//   1. gross (ברוטו) — from the "סך-הכל התשלומים" line
-//   2. creditPoints  — from the "נקודות זיכוי" field
-//
-// All OCR runs locally on 127.0.0.1:3001.
-// No data ever leaves this machine.
+// Sends the file to 127.0.0.1:3001 and reads the figures from the text
+// (see payslipText.ts). No data ever leaves this machine.
 // ============================================================
 
-export interface ExtractedData {
-  gross?: number;        // סך-הכל התשלומים
-  creditPoints?: number; // נקודות זיכוי
-}
+import { extractFromText, type ExtractedData } from './payslipText';
+
+export type { ExtractedData };
 
 export type OcrProgressCallback = (pct: number, status: string) => void;
 
@@ -45,78 +39,6 @@ async function parseViaServer(
 }
 
 // ---------------------------------------------------------------------------
-// Step 2: Extract the two values from raw OCR text
-// ---------------------------------------------------------------------------
-
-function normalize(s: string): string {
-  return s
-    .replace(/[""״]/g, '"')
-    .replace(/['׳]/g, "'")
-    .replace(/\r\n|\r/g, '\n')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/[\u200f\u200e\u202a-\u202e]/g, '');
-}
-
-/** Parse a number from a string — handles 1,234 and 1.234 formats */
-function parseNum(s: string): number {
-  return parseFloat(s.replace(/,/g, ''));
-}
-
-/** All numeric tokens in a string (ignoring % tokens) */
-function allNums(s: string): number[] {
-  const noPct = s.replace(/\d+\.?\d*\s*%/g, ' ');
-  return (noPct.match(/[\d,]+(?:\.\d+)?/g) ?? [])
-    .map(m => parseNum(m))
-    .filter(n => !isNaN(n) && n > 0);
-}
-
-/**
- * Extract gross from the "ברוטו למס הכנסה" line.
- * Looks for several spellings that appear on Israeli payslips.
- */
-function extractGross(text: string): number | undefined {
-  const lines = text.split('\n');
-  const GROSS_PATTERNS = [
-    /ברוטו\s*למס\s*הכנסה/,
-    /ברוטו\s*ל[- ]?מס/,
-    /שכר\s*ברוטו\s*למס/,
-  ];
-
-  for (const line of lines) {
-    const l = line.trim();
-    if (!l) continue;
-    if (GROSS_PATTERNS.some(rx => rx.test(l))) {
-      const nums = allNums(l).filter(n => n >= 1000 && n <= 200_000);
-      if (nums.length > 0) return Math.max(...nums);
-    }
-  }
-  return undefined;
-}
-
-/**
- * Extract credit points from "נקודות זיכוי" field.
- */
-function extractCreditPoints(text: string): number | undefined {
-  const lines = text.split('\n');
-  const CP_PATTERNS = [
-    /נקודות\s*זיכוי/,
-    /נקודות\s*מס/,
-    /נ[""']?ז\b/,
-    /זיכוי\s*נקודות/,
-  ];
-
-  for (const line of lines) {
-    const l = line.trim();
-    if (!l) continue;
-    if (CP_PATTERNS.some(rx => rx.test(l))) {
-      const nums = allNums(l).filter(n => n >= 0.5 && n <= 20);
-      if (nums.length > 0) return nums[0];
-    }
-  }
-  return undefined;
-}
-
-// ---------------------------------------------------------------------------
 // Full pipeline
 // ---------------------------------------------------------------------------
 export async function extractFromFile(
@@ -124,13 +46,10 @@ export async function extractFromFile(
   onProgress: OcrProgressCallback,
 ): Promise<ExtractedData> {
   onProgress(0, 'מתחיל...');
-  const raw  = await parseViaServer(file, onProgress);
-  const text = normalize(raw);
+  const text = await parseViaServer(file, onProgress);
 
   onProgress(90, 'מחלץ נתונים...');
-  const gross        = extractGross(text);
-  const creditPoints = extractCreditPoints(text);
-
-  onProgress(100, gross !== undefined ? `ברוטו: ₪${gross.toLocaleString()}` : 'הושלם — לא נמצאה שורת סך-הכל');
-  return { gross, creditPoints };
+  const data = extractFromText(text);
+  onProgress(100, 'הושלם');
+  return data;
 }

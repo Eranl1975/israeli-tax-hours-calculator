@@ -50,6 +50,16 @@ export function calculateCreditPointsReduction(
   return creditPoints * config.creditPointMonthlyValue;
 }
 
+/** Monthly tax credit for the employee's own pension contribution (section 45A) */
+export function calculatePensionCredit(
+  contribution: number,
+  taxableIncome: number,
+  config: IncomeTaxConfig,
+): number {
+  const qualifying = Math.min(taxableIncome, config.pensionQualifyingIncome);
+  return Math.min(contribution, qualifying * config.pensionCreditMaxPct) * config.pensionCreditRate;
+}
+
 /** Calculate surtax (מס יסף) — applies to monthly income above threshold */
 export function calculateSurtax(monthlyIncome: number, config: IncomeTaxConfig): number {
   if (monthlyIncome <= config.surtaxMonthlyThreshold) return 0;
@@ -61,6 +71,7 @@ export function calculateIncomeTax(
   monthlyTaxableIncome: number,
   creditPoints: number,
   config: IncomeTaxConfig,
+  otherCredits = 0,
 ): {
   taxBeforeCredits: number;
   creditReduction: number;
@@ -73,10 +84,13 @@ export function calculateIncomeTax(
   const { tax, breakdowns } = calculateProgressiveTax(monthlyTaxableIncome, config);
   const creditReduction = calculateCreditPointsReduction(creditPoints, config);
   const surtax = calculateSurtax(monthlyTaxableIncome, config);
-  const netTax = Math.max(0, tax - creditReduction + surtax);
+  const netTax = Math.max(0, tax - creditReduction - otherCredits + surtax);
   const effectiveRate = monthlyTaxableIncome > 0 ? netTax / monthlyTaxableIncome : 0;
   const highestBracket = breakdowns.find(b => b.isHighestReached);
-  const marginalBracketLabel = highestBracket?.bracketLabel ?? '—';
+  const marginalBracketLabel =
+    surtax > 0 && highestBracket
+      ? `${Math.round((highestBracket.rate + config.surtaxRate) * 100)}% כולל מס יסף`
+      : highestBracket?.bracketLabel ?? '—';
 
   return {
     taxBeforeCredits: tax,

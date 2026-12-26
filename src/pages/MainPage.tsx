@@ -1,9 +1,8 @@
 import { useState, useMemo } from 'react';
 import type { ExtractedData } from '../services/payslipExtractor';
-import { calculateIncomeTax } from '../tax/incomeTaxEngine';
-import { calculateNL } from '../tax/nlEngine';
+import { computeNet, roomToNextRate, type CalcResult } from '../domain/payslipNet';
+import { applyExtracted, DEFAULT_FORM, missingFigures, type FormFigures } from '../domain/payslipImport';
 import { INCOME_TAX_CONFIG_2025, INCOME_TAX_CONFIG_2026 } from '../tax/incomeTaxConfig';
-import { NL_CONFIG_2025 } from '../tax/nlConfig';
 import { FileUploadPanel } from '../components/FileUploadPanel';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -15,48 +14,6 @@ function pct(n: number) {
 }
 
 // ─── sub-components ──────────────────────────────────────────────────────────
-
-interface CalcResult {
-  taxBase: number;
-  incomeTax: number;
-  creditReduction: number;
-  taxBeforeCredits: number;
-  marginalBracket: string;
-  effectiveRate: number;
-  nl: number;
-  health: number;
-  totalDeductions: number;
-  netToBank: number;
-  breakdowns: { label: string; rate: number; income: number; tax: number; isActive: boolean }[];
-}
-
-function compute(gross: number, creditPoints: number, pensionPct: number, isProposed: boolean): CalcResult {
-  const config = isProposed ? INCOME_TAX_CONFIG_2026 : INCOME_TAX_CONFIG_2025;
-  const pensionDeduction = (pensionPct / 100) * gross;
-  const taxBase = Math.max(0, gross - pensionDeduction);
-  const tr = calculateIncomeTax(taxBase, creditPoints, config);
-  const nl = calculateNL(gross, NL_CONFIG_2025);
-  const totalDeductions = tr.netTax + nl.blAmount + nl.healthAmount;
-  return {
-    taxBase,
-    incomeTax: tr.netTax,
-    creditReduction: tr.creditReduction,
-    taxBeforeCredits: tr.taxBeforeCredits,
-    marginalBracket: tr.marginalBracketLabel,
-    effectiveRate: tr.effectiveRate,
-    nl: nl.blAmount,
-    health: nl.healthAmount,
-    totalDeductions,
-    netToBank: Math.max(0, gross - totalDeductions),
-    breakdowns: tr.breakdowns.map(b => ({
-      label: b.bracketLabel,
-      rate: b.rate,
-      income: b.incomeInBracket,
-      tax: b.taxInBracket,
-      isActive: b.isHighestReached,
-    })),
-  };
-}
 
 function ComparisonCard({
   title,
@@ -92,10 +49,13 @@ function ComparisonCard({
       <div className="space-y-2 text-sm">
         <Row label="ברוטו לתשלום" value={fmt(gross)} bold />
         <Row label="בסיס מס הכנסה" value={fmt(result.taxBase)} muted />
+        <Row label="בסיס ביטוח לאומי" value={fmt(result.nlBase)} muted />
+        <Row label="זיכוי ממס על הפרשה לפנסיה (כלול במס)" value={fmt(result.pensionCredit)} muted />
         <div className="border-t border-gray-100 pt-2 space-y-1.5">
           <Row label={`מס הכנסה (מדרגה שולית ${result.marginalBracket})`} value={fmt(result.incomeTax)} negative />
           <Row label="ביטוח לאומי" value={fmt(result.nl)} negative />
           <Row label="ביטוח בריאות" value={fmt(result.health)} negative />
+          <Row label="הפרשת עובד לפנסיה" value={fmt(result.pension)} negative />
         </div>
         <div className="border-t-2 border-gray-300 pt-2">
           <Row label="נטו לכיס" value={fmt(result.netToBank)} bold large />
@@ -176,9 +136,8 @@ function Row({
 const MONTHS = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
 
 export function MainPage() {
-  const [gross, setGross] = useState<number>(0);
-  const [creditPoints, setCreditPoints] = useState<number>(2.25);
-  const [pensionPct, setPensionPct] = useState<number>(6);
+  const [form, setForm] = useState<FormFigures>(DEFAULT_FORM);
+  const [notices, setNotices] = useState<string[]>([]);
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [year, setYear] = useState(2025);
   const [showUpload, setShowUpload] = useState(false);
@@ -186,8 +145,24 @@ export function MainPage() {
   const [justCalced, setJustCalced] = useState(false);
 
   // Re-compute whenever inputs change OR when "חשב מחדש" is clicked
-  const current  = useMemo(() => compute(gross, creditPoints, pensionPct, false), [gross, creditPoints, pensionPct, calcKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const proposed = useMemo(() => compute(gross, creditPoints, pensionPct, true),  [gross, creditPoints, pensionPct, calcKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const missing = missingFigures(form);
+  const results = useMemo(() => {
+    if (missingFigures(form).length > 0) return null;
+    const figures = {
+      gross: form.gross!,
+      taxableGross: form.taxableGross ?? undefined,
+      nlGross: form.nlGross ?? undefined,
+      creditPoints: form.creditPoints!,
+      pensionPct: form.pensionPct,
+    };
+    return { figures, current: computeNet(figures, 2025), next: computeNet(figures, 2026) };
+  }, [form, calcKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Empty means "not known", which is different from zero */
+  function edit(field: keyof FormFigures, raw: string) {
+    const value = parseFloat(raw);
+    setForm(f => ({ ...f, [field]: Number.isFinite(value) ? value : field === 'pensionPct' ? 0 : null }));
+  }
 
   function handleRecalc() {
     setCalcKey(k => k + 1);
@@ -195,12 +170,12 @@ export function MainPage() {
     setTimeout(() => setJustCalced(false), 1500);
   }
 
-  const taxSavings = current.incomeTax - proposed.incomeTax;
-  const hasData = gross > 0;
+  const taxSavings = results ? results.current.incomeTax - results.next.incomeTax : 0;
 
   function handleImport(data: ExtractedData) {
-    if (data.gross        !== undefined) setGross(data.gross);
-    if (data.creditPoints !== undefined) setCreditPoints(data.creditPoints);
+    const imported = applyExtracted(data);
+    setForm(imported.form);
+    setNotices(imported.notices);
   }
 
   return (
@@ -210,10 +185,10 @@ export function MainPage() {
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
           <div>
             <h1 className="text-lg font-bold text-gray-900">מנתח מדרגות מס</h1>
-            <p className="text-xs text-gray-400">השוואת מדרגות 2025 מול הצעת 2026 — לפי ברוטו מהתלוש</p>
+            <p className="text-xs text-gray-400">השוואת מדרגות 2025 ו-2026 לפי נתוני התלוש</p>
           </div>
           <button
-            onClick={() => { setGross(0); setCreditPoints(2.25); setPensionPct(6); setMonth(new Date().getMonth()+1); setYear(2025); }}
+            onClick={() => { setForm(DEFAULT_FORM); setNotices([]); setMonth(new Date().getMonth()+1); setYear(2025); }}
             className="text-xs text-gray-400 hover:text-gray-700 border border-gray-200 hover:border-gray-400 rounded-lg px-3 py-1.5"
           >
             ↺ איפוס
@@ -242,6 +217,11 @@ export function MainPage() {
         {/* ── Inputs ────────────────────────────────────────────────── */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
           <h2 className="text-sm font-bold text-gray-700 mb-4">נתוני תלוש</h2>
+          {notices.length > 0 && (
+            <ul role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-1">
+              {notices.map(n => <li key={n}>⚠ {n}</li>)}
+            </ul>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
 
             {/* Gross — primary field */}
@@ -251,8 +231,8 @@ export function MainPage() {
               </label>
               <input
                 type="number"
-                value={gross || ''}
-                onChange={e => setGross(parseFloat(e.target.value) || 0)}
+                value={form.gross ?? ''}
+                onChange={e => edit('gross', e.target.value)}
                 placeholder="לדוגמה: 18500"
                 className="input-base text-lg font-bold w-full"
                 min={0}
@@ -260,12 +240,31 @@ export function MainPage() {
               />
             </div>
 
+            {([
+              ['taxableGross', 'ברוטו למס הכנסה (₪)', 'כמו ברוטו לתשלום'],
+              ['nlGross', 'ברוטו לביטוח לאומי (₪)', 'כמו ברוטו למס'],
+            ] as const).map(([field, label, placeholder]) => (
+              <div key={field}>
+                <label htmlFor={field} className="text-xs font-semibold text-gray-600 block mb-1">{label}</label>
+                <input
+                  id={field}
+                  type="number"
+                  value={form[field] ?? ''}
+                  onChange={e => edit(field, e.target.value)}
+                  placeholder={placeholder}
+                  className="input-base"
+                  min={0}
+                  step={100}
+                />
+              </div>
+            ))}
+
             <div>
               <label className="text-xs font-semibold text-gray-600 block mb-1">נקודות זיכוי</label>
               <input
                 type="number"
-                value={creditPoints}
-                onChange={e => setCreditPoints(parseFloat(e.target.value) || 0)}
+                value={form.creditPoints ?? ''}
+                onChange={e => edit('creditPoints', e.target.value)}
                 min={0} max={20} step={0.25}
                 className="input-base"
               />
@@ -275,8 +274,8 @@ export function MainPage() {
               <label className="text-xs font-semibold text-gray-600 block mb-1">הפרשה לפנסיה (%)</label>
               <input
                 type="number"
-                value={pensionPct}
-                onChange={e => setPensionPct(parseFloat(e.target.value) || 0)}
+                value={form.pensionPct}
+                onChange={e => edit('pensionPct', e.target.value)}
                 min={0} max={20} step={0.5}
                 className="input-base"
               />
@@ -307,7 +306,7 @@ export function MainPage() {
         </div>
 
         {/* ── Recalculate button ────────────────────────────────────── */}
-        {hasData && (
+        {results && (
           <button
             onClick={handleRecalc}
             className={`w-full font-bold rounded-xl py-3 text-base transition-all shadow-sm ${
@@ -321,10 +320,10 @@ export function MainPage() {
         )}
 
         {/* ── Results ───────────────────────────────────────────────── */}
-        {!hasData ? (
+        {!results ? (
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-10 text-center">
             <div className="text-4xl mb-3">📊</div>
-            <p className="text-gray-400 text-sm">הזן סכום ברוטו מהתלוש כדי לראות השוואת מדרגות</p>
+            <p className="text-gray-400 text-sm">כדי לראות השוואת מדרגות יש להזין: {missing.join(', ')}</p>
             <p className="text-gray-300 text-xs mt-1">או העלה תלוש לחילוץ אוטומטי</p>
           </div>
         ) : (
@@ -333,9 +332,9 @@ export function MainPage() {
             {taxSavings > 0 && (
               <div className="bg-green-600 text-white rounded-2xl px-5 py-4 flex items-center justify-between">
                 <div>
-                  <p className="font-bold text-base">💰 חיסכון חודשי בהצעת 2026</p>
+                  <p className="font-bold text-base">💰 חיסכון חודשי במדרגות 2026</p>
                   <p className="text-green-100 text-xs mt-0.5">
-                    ירידה במס הכנסה בלבד — ב"ל ובריאות נשארים זהים
+                    ירידה במס הכנסה בלבד. סכומי הביטוח הלאומי מוצגים בנפרד לכל שנה
                   </p>
                 </div>
                 <div className="text-3xl font-black">{fmt(taxSavings)}</div>
@@ -346,21 +345,21 @@ export function MainPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <ComparisonCard
                 title="מדרגות 2025"
-                subtitle="מדרגות קיימות"
-                result={current}
-                gross={gross}
+                subtitle="לפי רשות המסים"
+                result={results.current}
+                gross={results.figures.gross}
               />
               <ComparisonCard
-                title="מדרגות 2026 (מוצע)"
-                subtitle="לפי הצעת הממשלה"
-                result={proposed}
-                gross={gross}
+                title="מדרגות 2026"
+                subtitle="בתוקף מינואר 2026"
+                result={results.next}
+                gross={results.figures.gross}
                 savings={taxSavings > 0 ? taxSavings : undefined}
               />
             </div>
 
             {/* Bracket transition indicator */}
-            <BracketTransitionInfo current={current} proposed={proposed} gross={gross} pensionPct={pensionPct} />
+            <BracketTransitionInfo current={results.current} next={results.next} />
           </>
         )}
 
@@ -371,51 +370,33 @@ export function MainPage() {
 
 // ─── Bracket transition helper ────────────────────────────────────────────────
 
-function BracketTransitionInfo({ current, proposed, gross, pensionPct }: {
-  current: CalcResult; proposed: CalcResult; gross: number; pensionPct: number;
-}) {
-  const c2025 = INCOME_TAX_CONFIG_2025;
-  const c2026 = INCOME_TAX_CONFIG_2026;
-  const taxBase = Math.max(0, gross - (pensionPct / 100) * gross);
-
-  // Find next bracket threshold for each config
-  function nextThreshold(config: typeof c2025) {
-    const next = config.brackets.find(b => b.max !== null && taxBase < b.max);
-    if (!next || next.max === null) return null;
-    return { threshold: next.max, rate: config.brackets[config.brackets.indexOf(next) + 1]?.rate };
-  }
-
-  const next2025 = nextThreshold(c2025);
-  const next2026 = nextThreshold(c2026);
+function BracketTransitionInfo({ current, next }: { current: CalcResult; next: CalcResult }) {
+  const years = [
+    { year: 2025, result: current, config: INCOME_TAX_CONFIG_2025 },
+    { year: 2026, result: next, config: INCOME_TAX_CONFIG_2026 },
+  ];
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 text-sm space-y-2">
       <h3 className="font-bold text-gray-700 text-xs mb-3">📈 מעבר מדרגה הבא</h3>
       <div className="grid grid-cols-2 gap-3 text-xs">
-        <div className="space-y-1">
-          <p className="font-semibold text-gray-500">מדרגות 2025 — מדרגה שולית: <span className="text-gray-800">{current.marginalBracket}</span></p>
-          {next2025 ? (
-            <p className="text-gray-600">
-              מעבר למדרגה הבאה בעוד{' '}
-              <span className="font-bold text-orange-600">{fmt(next2025.threshold - taxBase)}</span>
-              {' '}ברוטו חודשי
-            </p>
-          ) : (
-            <p className="text-gray-400">במדרגה המקסימלית</p>
-          )}
-        </div>
-        <div className="space-y-1">
-          <p className="font-semibold text-gray-500">מדרגות 2026 — מדרגה שולית: <span className="text-gray-800">{proposed.marginalBracket}</span></p>
-          {next2026 ? (
-            <p className="text-gray-600">
-              מעבר למדרגה הבאה בעוד{' '}
-              <span className="font-bold text-orange-600">{fmt(next2026.threshold - taxBase)}</span>
-              {' '}ברוטו חודשי
-            </p>
-          ) : (
-            <p className="text-gray-400">במדרגה המקסימלית</p>
-          )}
-        </div>
+        {years.map(({ year, result, config }) => {
+          const room = roomToNextRate(result.taxBase, config);
+          return (
+            <div key={year} className="space-y-1">
+              <p className="font-semibold text-gray-500">
+                מדרגות {year} — מדרגה שולית: <span className="text-gray-800">{result.marginalBracket}</span>
+              </p>
+              {room !== null ? (
+                <p className="text-gray-600">
+                  מעבר למדרגה הבאה בעוד <span className="font-bold text-orange-600">{fmt(room)}</span> שכר חודשי חייב במס
+                </p>
+              ) : (
+                <p className="text-gray-400">במדרגה המקסימלית</p>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -35,6 +35,13 @@ describe('calculateResults — mock payslip', () => {
     expect(results.theoreticalNetToBank).toBeGreaterThan(0);
   });
 
+  it('employee pension leaves the net and not the tax base', () => {
+    const taxable = mock.components.filter(c => c.incomeTaxable === true).reduce((s, c) => s + c.amount, 0);
+    expect(results.incomeTaxBase).toBeCloseTo(taxable, 2);
+    expect(results.theoreticalNetToBank).toBeCloseTo(
+      results.grossCashPay - results.theoreticalIncomeTax - results.theoreticalNL - results.theoreticalHealth - results.pensionDeduction, 2);
+  });
+
   it('bracketBreakdown is non-empty', () => {
     expect(results.bracketBreakdown.length).toBeGreaterThan(0);
   });

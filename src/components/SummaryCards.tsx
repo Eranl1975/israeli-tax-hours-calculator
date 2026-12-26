@@ -117,14 +117,14 @@ export function SummaryCards({ results, actuals, creditPoints }: Props) {
       <div className="bg-white rounded-xl border border-gray-100 p-4 space-y-1 text-xs">
         <p className="font-bold text-gray-600 mb-2">חישוב מס הכנסה</p>
         <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-          <span className="text-gray-500">ניכוי פנסיה</span>
-          <span className="text-right text-red-600">−{formatILS(results.pensionDeduction)}</span>
           <span className="text-gray-500">בסיס חייב</span>
           <span className="text-right font-medium">{formatILS(results.incomeTaxBase)}</span>
           <span className="text-gray-500">מס לפני זיכויים</span>
           <span className="text-right">{formatILS(results.taxBeforeCredits)}</span>
           <span className="text-gray-500">זיכוי נקודות ({creditPoints} נק.)</span>
           <span className="text-right text-green-600">−{formatILS(results.creditPointsReduction)}</span>
+          <span className="text-gray-500">זיכוי על הפרשה לפנסיה</span>
+          <span className="text-right text-green-600">−{formatILS(results.pensionCredit)}</span>
           {results.surtax > 0 && <>
             <span className="text-gray-500">מס יסף 3%</span>
             <span className="text-right">{formatILS(results.surtax)}</span>

@@ -1,54 +1,56 @@
 // ============================================================
-// EDITABLE INCOME TAX CONFIGURATION — Monthly brackets
+// INCOME TAX CONFIGURATION — monthly brackets, salary income
 // ============================================================
-// These are APPROXIMATE defaults. Verify with the Israel Tax Authority
-// annually. Update the brackets object for each new tax year.
-// All amounts in NIS monthly income.
+// Source: Israel Tax Authority, monthly deduction booklets for 2025 and 2026
+// (לוח ניכויים חודשי), chapters ב and ג. Checked 2026-12-26.
+//   https://www.gov.il/BlobFolder/generalpage/income-tax-monthly-deductions-booklet/he/generalInformation_income-tax-monthly-deductions-booklet_monthly-deductions-booklet-2025.pdf
+//   https://www.gov.il/BlobFolder/generalpage/income-tax-monthly-deductions-booklet/he/generalInformation_income-tax-monthly-deductions-booklet_monthly-deductions-booklet-2026.pdf
+// The top bracket is 47%. Surtax (3%, section 121B) is a separate tax on top of
+// it, so it must never be folded into the brackets as 50%.
 // ============================================================
 
 import type { IncomeTaxConfig } from '../models/types';
 
-// Monthly brackets are annual brackets ÷ 12
-// Annual: 84,120 / 120,720 / 193,800 / 269,280 / 558,240 / 721,560
+const COMMON = {
+  creditPointMonthlyValue: 242,
+  surtaxMonthlyThreshold: 60130, // 721,560 a year
+  surtaxRate: 0.03,
+  // Employee pension contributions give a tax CREDIT (section 45A). They do not reduce taxable income.
+  pensionCreditRate: 0.35,
+  pensionCreditMaxPct: 0.07,
+  pensionQualifyingIncome: 9700,
+};
+
 export const INCOME_TAX_CONFIG_2025: IncomeTaxConfig = {
   id: 'income-tax-2025',
   name: 'מדרגות מס הכנסה 2025',
   year: 2025,
-  notes: 'ערכי ברירת מחדל לשנת 2025 — יש לאמת מול רשות המסים.',
+  notes: 'לפי לוח הניכויים החודשי של רשות המסים לשנת 2025.',
   brackets: [
     { min: 0,      max: 7010,   rate: 0.10, label: '10%' },
     { min: 7010,   max: 10060,  rate: 0.14, label: '14%' },
     { min: 10060,  max: 16150,  rate: 0.20, label: '20%' },
     { min: 16150,  max: 22440,  rate: 0.31, label: '31%' },
-    { min: 22440,  max: 46520,  rate: 0.35, label: '35%' },
-    { min: 46520,  max: 60130,  rate: 0.47, label: '47%' },
-    { min: 60130,  max: null,   rate: 0.50, label: '50%' },
+    { min: 22440,  max: 46690,  rate: 0.35, label: '35%' },
+    { min: 46690,  max: null,   rate: 0.47, label: '47%' },
   ],
-  creditPointMonthlyValue: 235,   // NIS per credit point per month (approx 2025)
-  surtaxMonthlyThreshold: 60130,  // Monthly income above which 3% surtax applies
-  surtaxRate: 0.03,
+  ...COMMON,
 };
 
-// Proposed 2026 brackets — based on government-approved bracket widening
-// Source: Israeli government decision to widen middle-class tax brackets.
-// Annual: 84,120 / 120,720 / 228,000 / 301,200 / 558,240 / 721,560
 export const INCOME_TAX_CONFIG_2026: IncomeTaxConfig = {
   id: 'income-tax-2026',
-  name: 'מדרגות מס הכנסה 2026 (מוצעות)',
+  name: 'מדרגות מס הכנסה 2026',
   year: 2026,
-  notes: 'הצעת ממשלה לשנת 2026 — הרחבת מדרגת 20% עד ₪19,000 ו-31% עד ₪25,100.',
+  notes: 'לפי לוח הניכויים החודשי של רשות המסים לשנת 2026: מדרגת 20% עד ₪19,000 ומדרגת 31% עד ₪25,100.',
   brackets: [
     { min: 0,      max: 7010,   rate: 0.10, label: '10%' },
     { min: 7010,   max: 10060,  rate: 0.14, label: '14%' },
-    { min: 10060,  max: 19000,  rate: 0.20, label: '20%' },  // expanded: was 16,150
-    { min: 19000,  max: 25100,  rate: 0.31, label: '31%' },  // expanded: was 22,440
-    { min: 25100,  max: 46520,  rate: 0.35, label: '35%' },
-    { min: 46520,  max: 60130,  rate: 0.47, label: '47%' },
-    { min: 60130,  max: null,   rate: 0.50, label: '50%' },
+    { min: 10060,  max: 19000,  rate: 0.20, label: '20%' },
+    { min: 19000,  max: 25100,  rate: 0.31, label: '31%' },
+    { min: 25100,  max: 46690,  rate: 0.35, label: '35%' },
+    { min: 46690,  max: null,   rate: 0.47, label: '47%' },
   ],
-  creditPointMonthlyValue: 242,   // Estimated 2026 value
-  surtaxMonthlyThreshold: 60130,
-  surtaxRate: 0.03,
+  ...COMMON,
 };
 
 export const ALL_INCOME_TAX_CONFIGS = [INCOME_TAX_CONFIG_2025, INCOME_TAX_CONFIG_2026];

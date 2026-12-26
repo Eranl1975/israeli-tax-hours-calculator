@@ -9,10 +9,10 @@ import type {
   ComponentType,
   CalculationResults,
 } from '../models/types';
-import { calculateIncomeTax } from '../tax/incomeTaxEngine';
+import { calculateIncomeTax, calculatePensionCredit } from '../tax/incomeTaxEngine';
 import { calculateNL } from '../tax/nlEngine';
 import { INCOME_TAX_CONFIG_2025, getIncomeTaxConfigByYear } from '../tax/incomeTaxConfig';
-import { NL_CONFIG_2025 } from '../tax/nlConfig';
+import { getNLConfigByYear } from '../tax/nlConfig';
 import { buildReconciliation } from './reconciliation';
 
 // Component types that represent actual cash payments
@@ -43,7 +43,7 @@ function sumBy(components: PayslipComponent[], filter: (c: PayslipComponent) => 
 export function calculateResults(data: PayslipData): CalculationResults {
   const { header, components } = data;
   const config = getIncomeTaxConfigByYear(header.taxYear);
-  const nlConfig = NL_CONFIG_2025; // TODO: multi-year NL config
+  const nlConfig = getNLConfigByYear(header.taxYear);
 
   const payments = components.filter(c => !isDeduction(c));
 
@@ -64,28 +64,29 @@ export function calculateResults(data: PayslipData): CalculationResults {
   const totalPaymentsCalc = directPayTotal + valueInKindTotal + grossedUpTotal + correctionTotal;
   const grossCashPay = directPayTotal + correctionTotal;
 
-  // --- Pension deduction from tax base ---
+  // --- Employee pension: leaves the net, earns a tax credit, does not reduce the tax base ---
   const pensionDeduction = (header.employeePensionPct / 100) * grossCashPay;
 
   // --- Income tax base ---
   // Only components explicitly marked incomeTaxable=true
   const definitelyTaxable = sumBy(payments, c => c.incomeTaxable === true);
   const uncertainTaxable = sumBy(payments, c => c.incomeTaxable === 'uncertain');
-  const incomeTaxBase = Math.max(0, definitelyTaxable - pensionDeduction);
-  const incomeTaxBaseWithUncertain = Math.max(0, definitelyTaxable + uncertainTaxable - pensionDeduction);
+  const incomeTaxBase = Math.max(0, definitelyTaxable);
+  const incomeTaxBaseWithUncertain = Math.max(0, definitelyTaxable + uncertainTaxable);
 
   // --- NL base ---
   const nlBase = sumBy(payments, c => c.nlTaxable === true);
 
   // --- Income tax calculation ---
-  const taxResult = calculateIncomeTax(incomeTaxBase, header.creditPoints, config);
+  const pensionCredit = calculatePensionCredit(pensionDeduction, incomeTaxBase, config);
+  const taxResult = calculateIncomeTax(incomeTaxBase, header.creditPoints, config, pensionCredit);
 
   // --- NL calculation ---
   const nlResult = calculateNL(nlBase, nlConfig);
 
   // --- Theoretical net ---
   const theoreticalNetToBank =
-    grossCashPay - taxResult.netTax - nlResult.blAmount - nlResult.healthAmount;
+    grossCashPay - taxResult.netTax - nlResult.blAmount - nlResult.healthAmount - pensionDeduction;
 
   // --- Reconciliation ---
   const reconciliation = buildReconciliation({
@@ -108,6 +109,7 @@ export function calculateResults(data: PayslipData): CalculationResults {
     incomeTaxBaseWithUncertain,
     nlBase,
     pensionDeduction,
+    pensionCredit,
     taxBeforeCredits: taxResult.taxBeforeCredits,
     creditPointsReduction: taxResult.creditReduction,
     theoreticalIncomeTax: taxResult.netTax,

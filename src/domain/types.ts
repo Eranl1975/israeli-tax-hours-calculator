@@ -23,7 +23,9 @@ export interface TaxConfig {
   creditPointMonthlyValue: number; // NIS per credit point per month
   surtaxThreshold: number;         // Annual income at which surtax begins (NIS)
   surtaxRate: number;              // Additional surtax rate (0–1)
-  pensionExemptionRate: number;    // Fraction of employee pension contribution deducted from taxable income
+  pensionCreditRate: number;       // Section 45A credit on employee pension contributions
+  pensionCreditMaxPct: number;     // Share of qualifying income that earns the credit
+  pensionQualifyingIncome: number; // Monthly ceiling of qualifying income
   isDefault?: boolean;
   notes?: string;                  // Annotation for uncertain or provisional values
 }

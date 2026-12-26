@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from 'react';
 import type { ExtractedData } from '../services/payslipExtractor';
 import { extractFromFile } from '../services/payslipExtractor';
+import { FIELDS, type Field } from '../services/payslipText';
 
 interface Props {
   onImport: (data: ExtractedData) => void;
@@ -34,16 +35,25 @@ function fmt(n: number) {
   return new Intl.NumberFormat('he-IL', { style: 'currency', currency: 'ILS', maximumFractionDigits: 0 }).format(n);
 }
 
+const FIELD_LABELS: Record<Field, string> = {
+  gross: 'ברוטו לתשלום',
+  taxableGross: 'ברוטו למס הכנסה',
+  nlGross: 'ברוטו לביטוח לאומי',
+  creditPoints: 'נקודות זיכוי',
+};
+
 function FileCard({
   uf,
   onRemove,
   onProcess,
   onApply,
+  onChoose,
 }: {
   uf: UploadedFile;
   onRemove: () => void;
   onProcess: (id: string) => void;
   onApply: (id: string) => void;
+  onChoose: (id: string, field: Field, value: number) => void;
 }) {
   const borderClass =
     uf.status === 'error'      ? 'border-red-200 bg-red-50'   :
@@ -84,20 +94,37 @@ function FileCard({
 
         {uf.status === 'done' && uf.result && (
           <div className="mt-2 space-y-1">
-            {/* Show only what was found */}
-            {uf.result.gross !== undefined ? (
-              <p className="text-green-800 font-semibold">
-                ✓ ברוטו: <span className="text-base">{fmt(uf.result.gross)}</span>
-              </p>
-            ) : (
-              <p className="text-amber-700">⚠ לא נמצאה שורת "סך-הכל התשלומים"</p>
-            )}
-            {uf.result.creditPoints !== undefined && (
-              <p className="text-green-700">
-                ✓ נקודות זיכוי: {uf.result.creditPoints}
-              </p>
-            )}
-            {(uf.result.gross !== undefined || uf.result.creditPoints !== undefined) && (
+            {FIELDS.map(field => {
+              const value = uf.result?.[field];
+              const options = uf.result?.candidates?.[field];
+              const show = (n: number) => (field === 'creditPoints' ? String(n) : fmt(n));
+              return (
+                <div key={field}>
+                  {value !== undefined ? (
+                    <p className="text-green-800">✓ {FIELD_LABELS[field]}: <b>{show(value)}</b></p>
+                  ) : (
+                    <p className="text-amber-700">
+                      ⚠ {FIELD_LABELS[field]}: {options ? 'לא ודאי. יש לבחור את הסכום החודשי' : 'לא זוהה'}
+                    </p>
+                  )}
+                  {options && (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {options.map(n => (
+                        <button
+                          key={n}
+                          onClick={() => onChoose(uf.id, field, n)}
+                          aria-pressed={value === n}
+                          className={`border rounded px-2 py-0.5 ${value === n ? 'bg-green-600 text-white' : 'bg-white text-gray-700'}`}
+                        >
+                          {show(n)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {FIELDS.some(field => uf.result?.[field] !== undefined) && (
               <button
                 onClick={() => onApply(uf.id)}
                 className="mt-1 w-full bg-green-600 hover:bg-green-700 text-white rounded-lg px-3 py-1.5 text-xs font-semibold"
@@ -176,6 +203,13 @@ export function FileUploadPanel({ onImport }: Props) {
     if (uf?.result) onImport(uf.result);
   }
 
+  /** The user picks one of several amounts the extractor could not tell apart */
+  function chooseValue(id: string, field: Field, value: number) {
+    setFiles(prev => prev.map(f =>
+      f.id === id && f.result ? { ...f, result: { ...f.result, [field]: value } } : f,
+    ));
+  }
+
   const onDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
@@ -222,6 +256,7 @@ export function FileUploadPanel({ onImport }: Props) {
               onRemove={() => removeFile(uf.id)}
               onProcess={processFile}
               onApply={applyFile}
+              onChoose={chooseValue}
             />
           ))}
         </div>

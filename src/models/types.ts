@@ -82,6 +82,9 @@ export interface IncomeTaxConfig {
   creditPointMonthlyValue: number; // NIS per credit point per month
   surtaxMonthlyThreshold: number;  // Monthly income above which surtax kicks in
   surtaxRate: number;
+  pensionCreditRate: number;       // Section 45A credit on employee pension contributions
+  pensionCreditMaxPct: number;     // Share of qualifying income that earns the credit
+  pensionQualifyingIncome: number; // Monthly ceiling of qualifying income (הכנסה מזכה)
   notes?: string;
 }
 
@@ -127,7 +130,8 @@ export interface CalculationResults {
   incomeTaxBase: number;         // בסיס חייב במס הכנסה (ודאי)
   incomeTaxBaseWithUncertain: number; // כולל רכיבים "לא ודאי"
   nlBase: number;                // בסיס חייב לביטוח לאומי
-  pensionDeduction: number;      // ניכוי פנסיה מבסיס המס
+  pensionDeduction: number;      // הפרשת העובד לפנסיה: מופחתת מהנטו, לא מבסיס המס
+  pensionCredit: number;         // זיכוי ממס על הפרשת העובד
 
   // Income tax
   taxBeforeCredits: number;

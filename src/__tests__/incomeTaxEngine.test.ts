@@ -34,10 +34,10 @@ describe('calculateProgressiveTax', () => {
   });
 
   it('very high income (above top bracket)', () => {
-    // 7010*10% + 3050*14% + 6090*20% + 6290*31% + 24080*35% + 13610*47% + 39870*50% ≈ 39055
+    // 7010*10% + 3050*14% + 6090*20% + 6290*31% + 24250*35% + 53310*47% (surtax is separate)
     const { tax } = calculateProgressiveTax(100000, cfg);
     expect(tax).toBeGreaterThan(35000);
-    expect(tax).toBeCloseTo(39055.6, 0);
+    expect(tax).toBeCloseTo(37839.1, 1);
   });
 });
 
