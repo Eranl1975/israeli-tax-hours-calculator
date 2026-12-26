@@ -116,6 +116,7 @@ describe('an amount that may be wrong is never filled in', () => {
     expect(extractFromText('הכנסה למס ברוטו 20,000 לאומי לביטוח ברוטו')).toEqual({ nlGross: 20_000 });
     expect(extractFromText('18,000 ברוטו למס 20,000 ברוטו לב"ל')).toEqual({ candidates: { taxableGross: [18_000, 20_000] } });
     expect(extractFromText('900 ברוטו למס 20,000 ברוטו לב"ל')).toEqual({ candidates: { taxableGross: [900, 20_000] } });
+    expect(extractFromText('מצטבר חודשי\n900 ברוטו למס 20,000 ברוטו לב"ל').taxableGross).toBeUndefined();
     expect(extractFromText('-900 ברוטו למס 20,000 ברוטו לב"ל')).toEqual({ candidates: { taxableGross: [20_000] } });
   });
 });

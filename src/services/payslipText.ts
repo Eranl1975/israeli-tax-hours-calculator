@@ -103,7 +103,12 @@ function dropNonAmounts(line: string): string {
 
 // 'unsure': the heading has two columns and the line only one amount
 type Kind = 'monthly' | 'cumulative' | 'plain' | 'unsure';
-interface Amount { value: number; kind: Kind }
+interface Amount {
+  value: number;
+  kind: Kind;
+  /** Taken from both sides of a label, so it may belong to another one */
+  shared?: boolean;
+}
 
 const tokensOf = (s: string) => s.match(TOKENS) ?? [];
 const isNumber = (t: string) => /^\u2212?\d/.test(t);
@@ -140,7 +145,7 @@ function amountsFor(before: string[], after: string[], isVisual: boolean, labelF
   const opening = amountsOpening(before);
   if (amounts.length === 0) return opening;
   // "18,000 label 20,000 label": the second amount may belong to the second label
-  return labelFollows && opening.length > 0 ? [...opening, ...amounts] : amounts;
+  return labelFollows && opening.length > 0 ? [...opening, ...amounts].map(a => ({ ...a, shared: true })) : amounts;
 }
 
 /** Column order from a heading such as "תיאור חודשי מצטבר", or null when the line is not one. */
@@ -166,7 +171,7 @@ function readField(lines: string[], patterns: LabelPattern[], min: number, max: 
         let amounts = amountsFor(before, tokensOf(rest), isVisual, ANY_LABEL.test(rest));
 
         // Unmarked amounts take their meaning from the heading above, when the columns line up
-        if (columns && amounts.every(a => a.kind === 'plain')) {
+        if (columns && amounts.every(a => a.kind === 'plain' && !a.shared)) {
           const heading = columns;
           if (heading.length === amounts.length) amounts = amounts.map((a, i) => ({ ...a, kind: heading[i] }));
           else if (heading.every(k => k === 'cumulative')) amounts = amounts.map(a => ({ ...a, kind: 'cumulative' }));
