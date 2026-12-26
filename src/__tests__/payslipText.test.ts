@@ -100,7 +100,7 @@ describe('an amount that may be wrong is never filled in', () => {
     expect(extractFromText('נ"ז 2.25 27.00').creditPoints).toBe(2.25);
   });
 
-  it.each(['-18,000', '18,000-', '\u221218,000', '(18,000)', '₪-18,000'])('a negative amount: %s', amount => {
+  it.each(['-18,000', ':-18,000', '18,000-', '\u221218,000', '(18,000)', '₪-18,000'])('a negative amount: %s', amount => {
     expect(extractFromText(`ברוטו למס ${amount}`)).toEqual({});
     expect(extractFromText(`סה"כ תשלומים ${amount}\nברוטו 17,000`)).toEqual({});
     expect(extractFromText(`ברוטו למס ${amount} 108,000`)).toEqual({ candidates: { taxableGross: [108_000] } });
@@ -115,6 +115,8 @@ describe('an amount that may be wrong is never filled in', () => {
     expect(extractFromText('נטו לתשלום 13,000 ברוטו למס')).toEqual({});
     expect(extractFromText('הכנסה למס ברוטו 20,000 לאומי לביטוח ברוטו')).toEqual({ nlGross: 20_000 });
     expect(extractFromText('18,000 ברוטו למס 20,000 ברוטו לב"ל')).toEqual({ candidates: { taxableGross: [18_000, 20_000] } });
+    expect(extractFromText('900 ברוטו למס 20,000 ברוטו לב"ל')).toEqual({ candidates: { taxableGross: [900, 20_000] } });
+    expect(extractFromText('-900 ברוטו למס 20,000 ברוטו לב"ל')).toEqual({ candidates: { taxableGross: [20_000] } });
   });
 });
 

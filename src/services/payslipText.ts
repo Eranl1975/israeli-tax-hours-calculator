@@ -91,7 +91,7 @@ export function normalize(s: string): string {
  */
 function markNegatives(line: string): string {
   return line
-    .replace(/(^|[\s₪])-(?=\d)/g, '$1\u2212')
+    .replace(/(^|[\s₪:])-(?=\d)/g, '$1\u2212')
     .replace(/(?<![\d.,/-])(\d[\d,]*(?:\.\d+)?)-(?=\s|$)/g, '\u2212$1')
     .replace(/\((\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{3,}(?:\.\d+)?)\)/g, '\u2212$1');
 }
@@ -131,7 +131,7 @@ function amountsOpening(tokens: string[]): Amount[] {
 }
 
 /** All amounts of one label, in the order they stand on the line. */
-function amountsFor(before: string[], after: string[], isVisual: boolean, labelFollows: boolean, min: number): Amount[] {
+function amountsFor(before: string[], after: string[], isVisual: boolean, labelFollows: boolean): Amount[] {
   if (isVisual) {
     const amounts = amountsAlong([...before].reverse(), 'plain').reverse();
     if (amounts.length > 0) return amounts;
@@ -140,7 +140,7 @@ function amountsFor(before: string[], after: string[], isVisual: boolean, labelF
   const opening = amountsOpening(before);
   if (amounts.length === 0) return opening;
   // "18,000 label 20,000 label": the second amount may belong to the second label
-  return labelFollows && opening.some(a => a.value >= min) ? [...opening, ...amounts] : amounts;
+  return labelFollows && opening.length > 0 ? [...opening, ...amounts] : amounts;
 }
 
 /** Column order from a heading such as "תיאור חודשי מצטבר", or null when the line is not one. */
@@ -163,7 +163,7 @@ function readField(lines: string[], patterns: LabelPattern[], min: number, max: 
       for (const match of line.matchAll(regex)) {
         const before = tokensOf(line.slice(0, match.index));
         const rest = line.slice(match.index + match[0].length);
-        let amounts = amountsFor(before, tokensOf(rest), isVisual, ANY_LABEL.test(rest), min);
+        let amounts = amountsFor(before, tokensOf(rest), isVisual, ANY_LABEL.test(rest));
 
         // Unmarked amounts take their meaning from the heading above, when the columns line up
         if (columns && amounts.every(a => a.kind === 'plain')) {
