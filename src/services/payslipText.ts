@@ -171,12 +171,13 @@ function readField(lines: string[], patterns: LabelPattern[], min: number, max: 
         let amounts = amountsFor(before, tokensOf(rest), isVisual, ANY_LABEL.test(rest));
 
         // Unmarked amounts take their meaning from the heading above, when the columns line up
-        if (columns && amounts.every(a => a.kind === 'plain' && !a.shared)) {
+        if (columns && amounts.every(a => a.kind === 'plain')) {
           const heading = columns;
-          if (heading.length === amounts.length) amounts = amounts.map((a, i) => ({ ...a, kind: heading[i] }));
+          const shared = amounts.some(a => a.shared); // then the columns do not line up
+          if (!shared && heading.length === amounts.length) amounts = amounts.map((a, i) => ({ ...a, kind: heading[i] }));
           else if (heading.every(k => k === 'cumulative')) amounts = amounts.map(a => ({ ...a, kind: 'cumulative' }));
           // A lone sum may sit in either column. Credit points are normally printed once.
-          else if (heading.includes('cumulative') && min > 0) amounts = amounts.map(a => ({ ...a, kind: 'unsure' }));
+          else if (heading.includes('cumulative') && (shared || min > 0)) amounts = amounts.map(a => ({ ...a, kind: 'unsure' }));
         }
         for (const { value, kind } of amounts) {
           // Too large is never the monthly amount. Too small or negative may be, and then
